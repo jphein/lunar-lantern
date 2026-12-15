@@ -1,0 +1,23 @@
+# US AQI from a PM2.5 sensor (EPA breakpoints, 2024 revision). Put this file in your packages/ folder
+# (homeassistant: packages: !include_dir_named packages) and set the source entity below.
+#
+# The particle sensor in esphome/air-crystal-sensor.yaml publishes
+# "Particulate Matter <2.5µm Concentration" every 2 minutes; HA names it from your node's name, for
+# example sensor.air_particulate_matter_2_5_m_concentration.
+template:
+  - sensor:
+      - name: "Air quality index"
+        unique_id: lunar_lantern_aqi
+        icon: mdi:air-filter
+        state_class: measurement
+        availability: "{{ states('sensor.air_particulate_matter_2_5_m_concentration') | is_number }}"
+        state: >-
+          {% set c = (states('sensor.air_particulate_matter_2_5_m_concentration') | float(0) * 10) | round(0, 'floor') / 10 %}
+          {% set bp = [
+               [0.0, 9.0, 0, 50], [9.1, 35.4, 51, 100], [35.5, 55.4, 101, 150],
+               [55.5, 125.4, 151, 200], [125.5, 225.4, 201, 300], [225.5, 325.4, 301, 500]] %}
+          {% set ns = namespace(aqi=500) %}
+          {% for lo, hi, ilo, ihi in bp | reverse %}
+            {% if c <= hi %}{% set ns.aqi = ((ihi - ilo) / (hi - lo) * (c - lo) + ilo) | round(0) | int %}{% endif %}
+          {% endfor %}
+          {{ ns.aqi }}

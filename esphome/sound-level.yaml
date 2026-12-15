@@ -1,0 +1,32 @@
+# Lunar Lantern: room loudness for the sound crystal. A PACKAGE to add to any ESPHome board that already has
+# an I2S microphone (a voice satellite, an ATOM Echo, an ESP32-S3 box...):
+#
+#   packages:
+#     loudness: !include sound-level.yaml
+#
+# It reads the microphone your board already defines (id: mic by default; change mic_id). `passive: true`
+# means it never starts or stops the mic, so a wake word or voice assistant keeps sole control of it.
+# The catch: while nothing has the mic running, there is nothing to measure (no wake word = no reading).
+#
+# HA gets one value every 10 s (the average), not 20 a second: easy on the recorder, and steady enough to
+# colour a crystal. Readings are dBFS (relative to the mic's full scale), not sound-pressure dB: set the
+# crystal's band edges from a few days of your own room's readings.
+substitutions:
+  mic_id: mic
+
+sensor:
+  - platform: sound_level
+    microphone:
+      microphone: ${mic_id}
+      channels: 0
+    passive: true
+    measurement_duration: 1s
+    rms:
+      name: Room loudness
+      id: room_loudness
+      unit_of_measurement: dBFS
+      filters:
+        - filter_out: nan   # sound_level publishes NaN while the mic is stopped (for example during speech playback)
+        - sliding_window_moving_average:
+            window_size: 10
+            send_every: 10

@@ -1,0 +1,135 @@
+blueprint:
+  name: Lunar Lantern - crystal colour by bands
+  description: >-
+    Lights a WLED "crystal" in one colour per band of any numeric sensor (sound level, CO2, battery,
+    power...). Each band is a WLED preset chosen through the WLED integration's preset select.
+
+    Bands are upper edges: a reading below edge 1 picks preset 1, below edge 2 picks preset 2, and so on;
+    anything at or above edge 5 picks preset 6. A dead band (hysteresis) keeps a reading that hovers on an
+    edge from flickering. At night the crystal is dimmed and the top bands are capped at one calm preset.
+  domain: automation
+  source_url: https://github.com/jphein/lunar-lantern/blob/main/blueprints/automation/lunar-lantern/crystal_bands.yaml
+  input:
+    source:
+      name: Sensor
+      description: Any numeric sensor. For sound, a slow average (for example 10 s) works best.
+      selector: {entity: {domain: sensor}}
+    crystal_preset:
+      name: Crystal preset select
+      description: The WLED device's preset select (select.<name>_preset).
+      selector: {entity: {domain: select, integration: wled}}
+    crystal_light:
+      name: Crystal light
+      description: The WLED light, for brightness.
+      selector: {entity: {domain: light, integration: wled}}
+    edges:
+      name: Band edges
+      description: Five rising numbers, comma separated (the upper edge of bands 1-5).
+      default: "10,20,30,40,50"
+      selector: {text: {}}
+    presets:
+      name: Presets
+      description: Six WLED preset names, comma separated, lowest band first.
+      default: "Solidblue,Solidteal,Solidgreen,Solidyellow,Solidorange,Solidred"
+      selector: {text: {}}
+    hysteresis:
+      name: Dead band
+      description: How far past an edge a reading must go before the colour changes.
+      default: 2
+      selector: {number: {min: 0, max: 50, step: 0.5, mode: box}}
+    day_brightness:
+      name: Day brightness (%)
+      default: 100
+      selector: {number: {min: 1, max: 100, unit_of_measurement: "%"}}
+    night_start:
+      name: Night starts
+      default: "20:00:00"
+      selector: {time: {}}
+    night_end:
+      name: Night ends
+      default: "07:30:00"
+      selector: {time: {}}
+    night_brightness:
+      name: Night brightness (%)
+      default: 8
+      selector: {number: {min: 1, max: 100, unit_of_measurement: "%"}}
+    night_top_band:
+      name: Highest band at night
+      description: Bands above this one show this band's preset at night (so it never flashes red in the dark).
+      default: 3
+      selector: {number: {min: 1, max: 6, mode: box}}
+    night_top_preset:
+      name: Night preset for the capped bands
+      default: "Solidamber"
+      selector: {text: {}}
+
+mode: queued
+max: 3
+
+triggers:
+  - trigger: state
+    entity_id: !input source
+  - trigger: time
+    at: !input night_start
+  - trigger: time
+    at: !input night_end
+  - trigger: homeassistant
+    event: start
+
+variables:
+  source: !input source
+  crystal_preset: !input crystal_preset
+  crystal_light: !input crystal_light
+  edges_in: !input edges
+  presets_in: !input presets
+  hysteresis: !input hysteresis
+  night_start: !input night_start
+  night_end: !input night_end
+  night_top_band: !input night_top_band
+  night_top_preset: !input night_top_preset
+  day_brightness: !input day_brightness
+  night_brightness: !input night_brightness
+  edges: "{{ edges_in.split(',') | map('trim') | map('float') | list }}"
+  presets: "{{ presets_in.split(',') | map('trim') | list }}"
+  value: "{{ states(source) | float(none) }}"
+  current: "{{ states(crystal_preset) }}"
+  current_band: "{{ (presets.index(current) + 1) if current in presets else 0 }}"
+  raw_band: >-
+    {% set ns = namespace(b=6) %}
+    {% for e in edges | reverse %}{% if value is not none and value < e %}{% set ns.b = 5 - loop.index0 %}{% endif %}{% endfor %}
+    {{ ns.b }}
+  band: >-
+    {# hold the current band while the reading is within the dead band of its edges #}
+    {% if current_band == 0 or value is none %}{{ raw_band }}
+    {% else %}
+      {% set lo = edges[current_band - 2] if current_band > 1 else -1e9 %}
+      {% set hi = edges[current_band - 1] if current_band < 6 else 1e9 %}
+      {{ current_band if (value >= lo - hysteresis and value < hi + hysteresis) else raw_band }}
+    {% endif %}
+  night: >-
+    {% set n = now().strftime('%H:%M:%S') %}
+    {{ (n >= night_start or n < night_end) if night_start > night_end else (night_start <= n < night_end) }}
+  preset: "{{ night_top_preset if (night and band | int > night_top_band | int) else presets[band | int - 1] }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ value is not none and edges | count == 5 and presets | count == 6 }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ preset != current }}"
+    then:
+      - action: select.select_option
+        target: {entity_id: "{{ crystal_preset }}"}
+        data: {option: "{{ preset }}"}
+  - if:
+      - condition: template
+        value_template: >-
+          {% set want = ((night_brightness if night else day_brightness) | float * 2.55) | round(0) %}
+          {{ is_state(crystal_light, 'on') and (state_attr(crystal_light, 'brightness') | int(0) - want) | abs > 3 }}
+    then:
+      - action: light.turn_on
+        target: {entity_id: "{{ crystal_light }}"}
+        data:
+          brightness_pct: "{{ night_brightness if night else day_brightness }}"
