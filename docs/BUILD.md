@@ -20,7 +20,7 @@ The **air crystal** also needs:
 1. Flash WLED from install.wled.me.
 2. LED Preferences: GPIO for the data line, 64 LEDs, a 2D matrix 8×8.
 3. Restore `wled/presets.json` (Config → Security & Updates).
-4. Turn "Turn LEDs on after power up" off, so a power cut in the night doesn't bring the crystal back at full brightness. Switch it on again in the morning, by hand or with a small automation. While it is on, the blueprint sets its brightness: full by day, dim at night.
+4. Turn "Turn LEDs on after power up" off, so a power cut in the night doesn't bring the crystal back at full brightness. Switch it on again in the morning, by hand or with a small automation. While it is on, the blueprint sets its brightness: full by day, dim at night. Turn the blueprint's "Set brightness" off if you set the brightness yourself; then it only changes the colour.
 
 ## Wiring
 - Matrix: DIN → the WLED data GPIO, 5 V → 5 V, GND → GND (common ground with the board).

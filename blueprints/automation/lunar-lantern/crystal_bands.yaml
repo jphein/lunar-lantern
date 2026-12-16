@@ -37,6 +37,13 @@ blueprint:
       description: How far past an edge a reading must go before the colour changes.
       default: 2
       selector: {number: {min: 0, max: 50, step: 0.5, mode: box}}
+    set_brightness:
+      name: Set brightness
+      description: >-
+        On: the blueprint keeps the crystal at the day brightness, and dims it at night. Off: it never changes
+        brightness, for a crystal you set by hand or from another automation.
+      default: true
+      selector: {boolean: {}}
     day_brightness:
       name: Day brightness (%)
       default: 100
@@ -87,6 +94,7 @@ variables:
   night_end: !input night_end
   night_top_band: !input night_top_band
   night_top_preset: !input night_top_preset
+  set_brightness: !input set_brightness
   day_brightness: !input day_brightness
   night_brightness: !input night_brightness
   edges: "{{ edges_in.split(',') | map('trim') | map('float') | list }}"
@@ -127,7 +135,7 @@ actions:
       - condition: template
         value_template: >-
           {% set want = ((night_brightness if night else day_brightness) | float * 2.55) | round(0) %}
-          {{ is_state(crystal_light, 'on') and (state_attr(crystal_light, 'brightness') | int(0) - want) | abs > 3 }}
+          {{ set_brightness and is_state(crystal_light, 'on') and (state_attr(crystal_light, 'brightness') | int(0) - want) | abs > 3 }}
     then:
       - action: light.turn_on
         target: {entity_id: "{{ crystal_light }}"}
