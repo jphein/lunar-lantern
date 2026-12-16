@@ -2,7 +2,8 @@
 """Lunar Lantern repo checks (no Home Assistant needed):  python3 tests/test_repo.py
 
 1. Every YAML file parses (HA/ESPHome tags !input/!secret/!include accepted as plain values).
-2. The blueprint's band logic, rendered with plain Jinja: band per value, the dead band, the night cap.
+2. The blueprint's band logic, rendered with plain Jinja: band per value, the dead band, the night cap,
+   and the brightness switch.
 3. The AQI template against EPA's published breakpoints.
 4. Every preset name the README and blueprint defaults use exists in wled/presets.json, or is listed as one to add.
 5. SCRUB: nothing house-specific is published: no private IPs, MACs, real hostnames or domains, secrets."""
@@ -78,6 +79,23 @@ for night, b, want in [(False, 6, "b6"), (True, 6, "AMBER"), (True, 3, "b3"), (T
     got = env.from_string(pre).render(night=night, band=b, night_top_band=3, night_top_preset="AMBER",
                                       presets="b1,b2,b3,b4,b5,b6".split(","))
     check(f"preset night={night} band={b} -> {want}", got.strip() == want)
+
+# brightness: the action's condition, with set_brightness off the blueprint never touches brightness
+bri_t = [a for a in bp["actions"] if a["then"][0]["action"] == "light.turn_on"][0]["if"][0]["value_template"]
+
+
+def bri(set_b, on=True, cur=255, night=False):
+    return env.from_string(bri_t).render(
+        set_brightness=set_b, night=night, day_brightness=100, night_brightness=8, crystal_light="light.c",
+        is_state=lambda e, s: on and s == "on", state_attr=lambda e, a: cur).strip() == "True"
+
+
+check("brightness: set at night when on and switched on", bri(True, night=True))
+check("brightness: left alone at night when switched off", not bri(False, night=True))
+check("brightness: left alone by day when switched off and dimmed by hand", not bri(False, cur=40))
+check("brightness: left alone when already right", not bri(True, cur=255))
+check("brightness: left alone when the crystal is off", not bri(True, on=False, night=True))
+check("set_brightness input defaults to on", bp["blueprint"]["input"]["set_brightness"]["default"] is True)
 
 # ---- 3. AQI against EPA breakpoints ----
 aqi_t = docs["homeassistant/aqi_from_pm25.yaml"]["template"][0]["sensor"][0]["state"]
